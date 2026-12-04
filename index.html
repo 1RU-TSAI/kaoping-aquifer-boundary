@@ -28,6 +28,8 @@
   main { position: relative; }
   #view { width: 100%; height: 100%; display: block; }
   #status { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: var(--mute); background: rgba(255,255,255,.85); padding: 2px 8px; border-radius: 4px; }
+  #attr { position: absolute; left: 10px; top: 8px; max-width: 70%; font-size: 10.5px; color: #333; background: rgba(255,255,255,.8); padding: 1px 6px; border-radius: 3px; }
+  #attr:empty { display: none; }
   #hint { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: var(--mute); background: rgba(255,255,255,.85); padding: 2px 8px; border-radius: 4px; }
   .lg { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 2px 0; }
   .lg i { display: inline-block; width: 14px; height: 10px; flex: none; }
@@ -85,11 +87,11 @@
   <div class="ctl"><span>buffer</span><select id="riverBuf"><option value="0">0 cells</option><option value="1" selected>±1 cell</option><option value="2">±2 cells</option><option value="4">±4 cells</option></select></div>
 
   <h2>Land surface &amp; basemap</h2>
-  <label class="row"><span><input type="checkbox" id="surfOn"> show land surface (basemap)</span>
+  <label class="row"><span><input type="checkbox" id="surfOn" checked> show land surface (basemap)</span>
     <input type="range" id="surfOp" min="0.05" max="1" step="0.05" value="0.6" title="opacity"></label>
   <div class="ctl"><span>Basemap</span><select id="basemap"></select></div>
   <div class="ctl"><span>Image</span><input type="file" id="loadimg" accept="image/*"></div>
-  <div class="small">Image basemaps: a north-up PNG/JPG in EPSG:3826 covering exactly x 183537.61–256037.61, y 2478302.73–2599052.73 (the grid). Slots for satellite / OSM are reserved in <code>BASEMAPS</code> (viewer_app.js); see README.</div>
+  <div class="small">Image basemaps: a north-up PNG/JPG in EPSG:3826 covering exactly x 183537.61–256037.61, y 2478302.73–2599052.73 (the grid). The two satellite maps are free tile services fetched live (needs internet) and reprojected to EPSG:3826 here; an OSM slot is reserved in <code>BASEMAPS</code> (viewer_app.js); see README.</div>
   <h2>Boundary lines in use today</h2>
   <div id="lines"></div>
   <label class="row"><span><input type="checkbox" id="lineTop" checked> draw lines on top</span></label>
@@ -97,12 +99,13 @@
   <h2>View</h2>
   <div class="ctl"><span>Vertical ×</span><input type="range" id="ve" min="1" max="25" step="1" value="5"></div>
   <div class="val" id="velab">5×</div>
-  <button id="home">Reset view</button><button id="png">Save PNG</button>
+  <button id="home">Reset view</button><button id="top">Top view</button><button id="png">Save PNG</button>
 </aside>
 
 <main>
   <canvas id="view"></canvas>
   <div id="status">loading…</div>
+  <div id="attr"></div>
   <div id="hint">drag = rotate · right-drag = pan · wheel = zoom · click = inspect column</div>
 </main>
 
@@ -1713,7 +1716,7 @@ const BASIN_NAME = { 1: '高屏溪 Kaoping', 2: '東港溪 Donggang', 3: '林邊
 
 // ------------------------------------------------------------------ state
 const S = {
-  roleOn: [false, true, true, true, false, false, false],
+  roleOn: [false, true, true, false, false, false, false],   // mountain block off by default
   roleOpacity: [1, 1, 1, 1, 1, 0.6, 1],
   mode: 'role', i0: 0, i1: NX - 1, j0: 0, j1: NY - 1, tmax: NZ - 1,
   riverOnly: false, riverSrc: 't30', riverBuf: 1, daThr: 25, VE: 5,
@@ -1951,12 +1954,98 @@ const BASEMAPS = [
   { id: 'cthick', label: 'Contact thickness (0–150 m)', draw: (p, j, i) => { const t = colThick(j, i, 2); return t > 0 ? ramp(VIRIDIS, 1 - Math.min(1, t / 150)) : [228, 228, 228]; } },
   { id: 'zones', label: 'Zones (geoq plain / mountain) + basins', draw: (p) => { const z = Z2.zone_id_geoq[p], b = basin[p]; const base = z === 1 ? [240, 200, 140] : [170, 190, 215]; const t = b === 2 ? 0.85 : b === 3 ? 0.7 : 1; return base.map((c) => c * t * (0.7 + 0.3 * HS[p])); } },
   { id: 'none', label: 'Plain grey', draw: () => [205, 205, 205] },
+  // free web-mercator tile services, fetched live and reprojected to the EPSG:3826 grid in the browser
+  { id: 'sat-esri', label: 'Satellite — Esri World Imagery (live tiles)', xyz: true, z: 13, px: 8,
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attr: 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community' },
+  { id: 'sat-s2', label: 'Satellite — Sentinel-2 cloudless 2016, 10 m (live tiles)', xyz: true, z: 12, px: 7,
+    url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg',
+    attr: 'Sentinel-2 cloudless 2016 – s2maps.eu by EOX IT Services GmbH, CC BY 4.0 (contains modified Copernicus Sentinel data 2016)' },
   { id: 'custom', label: 'Custom image (EPSG:3826, grid extent)…', image: true },
-  { id: 'slot-sat', label: '[slot] Satellite — add a raster', image: true, url: null },
   { id: 'slot-osm', label: '[slot] OSM / topo map — add a raster', image: true, url: null },
 ];
+
+// inverse transverse Mercator, TWD97 / TM2 121 (EPSG:3826): GRS80, lon0 121°, k0 0.9999, FE 250 000 m.
+// Checked against pyproj at the four grid corners and the centre: < 1 mm.
+function twd97ToLonLat(x, y) {
+  const a = 6378137, f = 1 / 298.257222101, e2 = f * (2 - f), ep2 = e2 / (1 - e2), k0 = 0.9999;
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const mu = (y / k0) / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const p1 = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+           + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const s = Math.sin(p1), c = Math.cos(p1), t = Math.tan(p1);
+  const C = ep2 * c * c, T = t * t, N = a / Math.sqrt(1 - e2 * s * s), R = a * (1 - e2) / (1 - e2 * s * s) ** 1.5;
+  const D = (x - 250000) / (N * k0);
+  const lat = p1 - (N * t / R) * (D * D / 2 - (5 + 3 * T + 10 * C - 4 * C * C - 9 * ep2) * D ** 4 / 24
+                + (61 + 90 * T + 298 * C + 45 * T * T - 252 * ep2 - 3 * C * C) * D ** 6 / 720);
+  const lon = 121 * Math.PI / 180 + (D - (1 + 2 * T + C) * D ** 3 / 6 + (5 - 2 * C + 28 * T - 3 * C * C + 8 * ep2 + 24 * T * T) * D ** 5 / 120) / c;
+  return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+}
+// Fetch the tiles that cover the active domain (± 1 cell), resample into a north-up canvas over the grid extent,
+// bm.px output pixels per 250 m cell. The exact projection is evaluated at cell corners and interpolated inside.
+async function loadXYZ(bm) {
+  const n = 2 ** bm.z, T = 256;
+  const merc = (lon, lat) => { const r = lat * Math.PI / 180; return [(lon + 180) / 360 * n * T, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n * T]; };
+  const CXg = new Float64Array((NX + 1) * (NY + 1)), CYg = new Float64Array((NX + 1) * (NY + 1));
+  for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+    const [mx, my] = merc(...twd97ToLonLat(X0 + i * DXY, Y0 + j * DXY));
+    CXg[j * (NX + 1) + i] = mx; CYg[j * (NX + 1) + i] = my;
+  }
+  const near = new Uint8Array(NX * NY);                       // active cells grown by one, so edges do not sample blank
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) if (act[I2(j, i)])
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const jj = j + dj, ii = i + di; if (jj >= 0 && ii >= 0 && jj < NY && ii < NX) near[I2(jj, ii)] = 1; }
+  const need = new Set();
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) if (near[I2(j, i)])
+    for (const q of [j * (NX + 1) + i, j * (NX + 1) + i + 1, (j + 1) * (NX + 1) + i, (j + 1) * (NX + 1) + i + 1])
+      need.add(`${Math.floor(CXg[q] / T)},${Math.floor(CYg[q] / T)}`);
+  const tiles = new Map(), keys = [...need]; let done = 0, failed = 0;
+  const tc = document.createElement('canvas'); tc.width = T; tc.height = T; const tctx = tc.getContext('2d', { willReadFrequently: true });
+  async function one(key) {
+    const [x, y] = key.split(',').map(Number);
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.src = bm.url.replace('{z}', bm.z).replace('{x}', x).replace('{y}', y);
+    try { await img.decode(); tctx.drawImage(img, 0, 0, T, T); tiles.set(key, tctx.getImageData(0, 0, T, T).data); }
+    catch { failed++; }
+    done++; if (done % 10 === 0 || done === keys.length) status(`loading ${bm.label}: ${done}/${keys.length} tiles`);
+  }
+  for (let k = 0; k < keys.length; k += 8) await Promise.all(keys.slice(k, k + 8).map(one));
+  const W = NX * bm.px, H = NY * bm.px, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d'), out = ctx.createImageData(W, H), d = out.data;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    if (!near[I2(j, i)]) continue;
+    const q00 = j * (NX + 1) + i, q10 = q00 + 1, q01 = q00 + NX + 1, q11 = q01 + 1;
+    for (let b = 0; b < bm.px; b++) {
+      const fy = 1 - (b + 0.5) / bm.px;                     // north fraction inside the cell (canvas rows run north→south)
+      for (let a = 0; a < bm.px; a++) {
+        const fx = (a + 0.5) / bm.px, w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
+        const X = w00 * CXg[q00] + w10 * CXg[q10] + w01 * CXg[q01] + w11 * CXg[q11];
+        const Y = w00 * CYg[q00] + w10 * CYg[q10] + w01 * CYg[q01] + w11 * CYg[q11];
+        const t = tiles.get(`${Math.floor(X / T)},${Math.floor(Y / T)}`);
+        const o = (((NY - 1 - j) * bm.px + b) * W + i * bm.px + a) * 4;
+        if (!t) { d[o] = d[o + 1] = d[o + 2] = 200; d[o + 3] = 255; continue; }
+        const s = ((Math.floor(Y) % T) * T + (Math.floor(X) % T)) * 4;
+        d[o] = t[s]; d[o + 1] = t[s + 1]; d[o + 2] = t[s + 2]; d[o + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  bm._canvas = cv;
+  status(`${bm.label}: ${keys.length - failed}/${keys.length} tiles${failed ? ' (' + failed + ' failed — grey)' : ''}`);
+}
 function drawBasemap(id) {
   const bm = BASEMAPS.find((b) => b.id === id);
+  $('attr').textContent = bm.attr || '';
+  if (bm.xyz) {
+    if (!bm._canvas) {
+      if (!bm._loading) bm._loading = loadXYZ(bm).then(() => { if ($('basemap').value === id) applyBasemap(); })
+        .catch((e) => status(`${bm.label} failed: ${e.message}`)).finally(() => { bm._loading = null; });
+      const f = drawBasemap('hill');                        // hillshade placeholder while the tiles load
+      $('attr').textContent = 'loading satellite tiles…'; return f;
+    }
+    basemapCanvas.width = bm._canvas.width; basemapCanvas.height = bm._canvas.height;
+    basemapCanvas.getContext('2d').drawImage(bm._canvas, 0, 0);
+    return 'linear';
+  }
   if (bm.image) {
     if (bm.url && !bm._img) { const im = new Image(); im.onload = () => { bm._img = im; drawBasemap(id); }; im.src = bm.url; return null; }
     const img = bm._img || (id === 'custom' ? customImage : null);
@@ -2213,6 +2302,8 @@ $('riverOnly').addEventListener('change', () => { S.riverOnly = $('riverOnly').c
 $('riverSrc').addEventListener('change', () => { S.riverSrc = $('riverSrc').value; if (S.riverOnly) rebuild('all'); });
 $('riverBuf').addEventListener('change', () => { S.riverBuf = +$('riverBuf').value; if (S.riverOnly) rebuild('all'); });
 $('home').addEventListener('click', home);
+function topView() { controls.target.set(0, 0, 0); camera.position.set(0, 190, 0.01); controls.update(); }
+$('top').addEventListener('click', topView);
 $('png').addEventListener('click', () => { const a = document.createElement('a'); a.download = 'aquifer_boundary_view.png'; a.href = canvas.toDataURL('image/png'); a.click(); });
 
 // ------------------------------------------------------------------ stats panel
@@ -2253,6 +2344,7 @@ G.surface.visible = $('surfOn').checked;
 $('surfOp').dispatchEvent(new Event('input'));
 world.scale.y = S.VE;
 buildLines(); buildRivers();
+if (H.get('cam') === 'top') topView();
 if (H.has('sec')) document.querySelector(`[data-sec="${H.get('sec')}"]`).click(); else rebuild('all');
 if (H.has('pick')) { const [j, i] = H.get('pick').split(',').map(Number); setTimeout(() => inspect(j, i, +(H.get('depth') || 50), { kind: 'vox' }), 50); }
 </script>

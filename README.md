@@ -9,7 +9,8 @@ recharge, the river grids, and the boundary lines in use.
 
 - drag = rotate · right-drag = pan · wheel = zoom · click = inspect a column
 - view states can be bookmarked in the URL hash, e.g. `#sec=B&rivers=t30&pick=128,120&depth=60`
-- basemaps: the built-in maps, or *Load image…* with a north-up EPSG:3826 raster covering
+- basemaps: built-in maps, two free satellite maps fetched live (Esri World Imagery; Sentinel-2 cloudless 2016 by EOX,
+  CC BY 4.0), or *Load image…* with a north-up EPSG:3826 raster covering
   x 183537.61–256037.61, y 2478302.73–2599052.73
 
 `index.html` is self-contained (three.js r170, MIT, inlined). Static figures are in `figures/`.
