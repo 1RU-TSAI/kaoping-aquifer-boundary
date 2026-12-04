@@ -2008,7 +2008,7 @@ async function loadXYZ(bm) {
     catch { failed++; }
     done++; if (done % 10 === 0 || done === keys.length) status(`loading ${bm.label}: ${done}/${keys.length} tiles`);
   }
-  for (let k = 0; k < keys.length; k += 8) await Promise.all(keys.slice(k, k + 8).map(one));
+  for (let k = 0; k < keys.length; k += 16) await Promise.all(keys.slice(k, k + 16).map(one));
   const W = NX * bm.px, H = NY * bm.px, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d'), out = ctx.createImageData(W, H), d = out.data;
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
